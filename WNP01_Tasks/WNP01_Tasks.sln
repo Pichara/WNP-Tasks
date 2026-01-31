@@ -1,9 +1,9 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
-VisualStudioVersion = 17.14.36518.9
+VisualStudioVersion = 17.14.36623.8 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WDPA07_Client", "WDPA07_Client.csproj", "{505571F4-1708-4537-AE1A-4E7AE2DACFFC}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WNP01_Tasks", "WNP01_Tasks.csproj", "{FCF79E5B-750F-49D1-AA7F-F44F726B5251}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WDPA07_Server", "..\WDPA07_Server\WDPA07_Server.csproj", "{B3876FFC-8AC7-4CEA-BA5B-AE457851E0E8}"
 EndProject
@@ -13,10 +13,10 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{505571F4-1708-4537-AE1A-4E7AE2DACFFC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{505571F4-1708-4537-AE1A-4E7AE2DACFFC}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{505571F4-1708-4537-AE1A-4E7AE2DACFFC}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{505571F4-1708-4537-AE1A-4E7AE2DACFFC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FCF79E5B-750F-49D1-AA7F-F44F726B5251}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FCF79E5B-750F-49D1-AA7F-F44F726B5251}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FCF79E5B-750F-49D1-AA7F-F44F726B5251}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FCF79E5B-750F-49D1-AA7F-F44F726B5251}.Release|Any CPU.Build.0 = Release|Any CPU
 		{B3876FFC-8AC7-4CEA-BA5B-AE457851E0E8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B3876FFC-8AC7-4CEA-BA5B-AE457851E0E8}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B3876FFC-8AC7-4CEA-BA5B-AE457851E0E8}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -26,6 +26,6 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
-		SolutionGuid = {710FAE45-4789-4B23-91A6-E7AF071BE6D7}
+		SolutionGuid = {C6CC0557-0B36-4C54-8F2E-A87E3483B1C6}
 	EndGlobalSection
 EndGlobal

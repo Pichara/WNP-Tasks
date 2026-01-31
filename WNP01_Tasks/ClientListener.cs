@@ -4,17 +4,16 @@
 ///Description: This class handles all client listening for incoming messages from the server.
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Threading.Tasks;
 using System.Threading;
 
-namespace WDPA07_Client
+namespace WNP01_Tasks
 {
-
+    /// <summary>
+    /// ClientListener listens for incoming messages and STOP signal from server.
+    /// </summary>
     public class ClientListener
     {
         private readonly IPAddress listenIp;
@@ -26,15 +25,14 @@ namespace WDPA07_Client
         /// <summary>
         /// Constructor for ClientListener
         /// </summary>
-        /// <param name="ip"></param>
-        /// <param name="port"></param>
-        /// <param name="onMessageCallback"></param>
         public ClientListener(String ip, Int32 port, Action<String> onMessageCallback)
         {
             listenIp = IPAddress.Parse(ip);
             listenPort = port;
             onMessageReceived = onMessageCallback;
             isRunning = false;
+
+            return;
         }
 
         /// <summary>
@@ -42,14 +40,15 @@ namespace WDPA07_Client
         /// </summary>
         public void Start()
         {
-            //Initialize and start the TcpListener
             listener = new TcpListener(listenIp, listenPort);
             listener.Start();
             isRunning = true;
 
             Thread listenThread = new Thread(ListenLoop);
-            listenThread.IsBackground = true; 
+            listenThread.IsBackground = true;
             listenThread.Start();
+
+            return;
         }
 
         /// <summary>
@@ -62,6 +61,8 @@ namespace WDPA07_Client
             {
                 listener.Stop();
             }
+
+            return;
         }
 
         /// <summary>
@@ -71,59 +72,74 @@ namespace WDPA07_Client
         {
             while (isRunning)
             {
-                //Accept incoming client connection
                 try
                 {
                     TcpClient client = listener.AcceptTcpClient();
                     HandleClient(client);
                 }
-                catch (SocketException ex)
+                catch (SocketException)
                 {
                     isRunning = false;
-                    //Logger.Log(ex.ToString());
+                }
+                catch
+                {
                 }
             }
+
+            return;
         }
 
         /// <summary>
         /// Handles an individual client connection
         /// </summary>
-        /// <param name="client"></param>
         private void HandleClient(TcpClient client)
         {
-            //Read the message from the client
-            NetworkStream stream = client.GetStream();
-            Byte[] buffer = new Byte[1024];
-            Int32 bytesRead = stream.Read(buffer, 0, buffer.Length);
-            String messageText = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+            NetworkStream stream = null;
 
-            if (messageText == "STOP") 
+            try
             {
-                //callback to main window to process the received message
-                onMessageReceived("SERVER SIGNAL: STOP RECEIVED. CLIENT STOPPING LISTENER.");
+                stream = client.GetStream();
+                Byte[] buffer = new Byte[1024];
+                Int32 bytesRead = stream.Read(buffer, 0, buffer.Length);
+                String messageText = Encoding.UTF8.GetString(buffer, 0, bytesRead);
 
-                //Sending the ACK back to the sender (need to refactor it)
-                String stopAck = "ACK";
-                Byte[] stopAckBytes = Encoding.UTF8.GetBytes(stopAck);
-                stream.Write(stopAckBytes, 0, stopAckBytes.Length);
+                if (messageText == "STOP")
+                {
+                    onMessageReceived("STOP");
+                }
+                else
+                {
+                    onMessageReceived(messageText);
+                }
 
-                stream.Close();
-                client.Close();
-
-                Stop();
-                return;
+                String ack = "ACK";
+                Byte[] ackBytes = Encoding.UTF8.GetBytes(ack);
+                stream.Write(ackBytes, 0, ackBytes.Length);
+            }
+            catch
+            {
             }
 
-            //callback to main window to process the received message
-            onMessageReceived(messageText);
+            try
+            {
+                if (stream != null)
+                {
+                    stream.Close();
+                }
+            }
+            catch
+            {
+            }
 
-            //Sending the ACK back to the sender (need to refactor it)
-            String ack = "ACK";
-            Byte[] ackBytes = Encoding.UTF8.GetBytes(ack);
-            stream.Write(ackBytes, 0, ackBytes.Length);
+            try
+            {
+                client.Close();
+            }
+            catch
+            {
+            }
 
-            stream.Close();
-            client.Close();
+            return;
         }
     }
 }
