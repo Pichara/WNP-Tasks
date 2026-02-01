@@ -46,10 +46,7 @@ namespace WDPA07_Server
                     DateTime.Now, messageLine, Environment.NewLine);
 
                 using (FileStream stream = new FileStream( //using will automatically close the file stream when finished so other processes can use the file.
-                    storageFilePath,
-                    FileMode.Append,
-                    FileAccess.Write,
-                    FileShare.Read))
+                    storageFilePath, FileMode.Append, FileAccess.Write, FileShare.Read))
                 using (StreamWriter writer = new StreamWriter(stream))
                 {
                     writer.WriteLine(entry);
@@ -164,11 +161,7 @@ namespace WDPA07_Server
             // Clear the file content
             try
             {
-                using (FileStream stream = new FileStream(
-                    storageFilePath,
-                    FileMode.Create,   // over writes the file to clear it
-                    FileAccess.Write,
-                    FileShare.Read))
+                using (FileStream stream = new FileStream(storageFilePath, FileMode.Create, FileAccess.Write, FileShare.Read)) //overwrite to clear the file
                 {
                     //empty block to overwrite the file
                 }

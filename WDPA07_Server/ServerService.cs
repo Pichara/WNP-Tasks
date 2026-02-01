@@ -1,7 +1,7 @@
 ﻿/* 
  * FILE: ServerService.cs
- * AUTHOR:
- * DATE: 2025-11-27
+ * AUTHOR: Rodrigo, Brandy, Jules
+ * DATE: 2026-02-01
  * DESCRIPTION:Windows Service entry point for the messaging server.
  * It loads the server IP and port from the config file and
  * starts the listener thread for the MessageServer.
@@ -18,7 +18,7 @@ namespace WDPA07_Server
         //thread that waits for client connection
         private Thread listenerThread;
 
-        //refrence to the server logic class serverMesssage
+        //reference to the server logic class serverMesssage
         private MessageServer messageServer;
 
         public ServerService()
@@ -42,12 +42,12 @@ namespace WDPA07_Server
 
                 messageServer = new MessageServer(ip, port);
 
-                //creat new thread to run the method Startlistener, mark it as a bckground thread ans start it
+                //create a new thread to run the method Startlistener, mark it as a background thread and start it
                 listenerThread = new Thread(messageServer.StartListener);
                 listenerThread.IsBackground = true;
                 listenerThread.Start();
 
-                Logger.Log("Listener thread startted");
+                Logger.Log("Listener thread started");
             }
             catch (Exception ex)
             {

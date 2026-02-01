@@ -22,11 +22,11 @@ namespace WDPA07_Server
         private string serverIp;
         private int serverPort;
 
-        //handles receiving from a client
-        private Thread receiveThread;
+        ////handles receiving from a client
+        //private Thread receiveThread;
 
-        //handles forwarding to another client
-        private Thread sendThread;
+        ////handles forwarding to another client
+        //private Thread sendThread;
 
         //stores clients information
         private static string client1Ip = "";
@@ -41,7 +41,8 @@ namespace WDPA07_Server
 
         private static readonly object clientsLock = new object();
         private static readonly HashSet<string> knownClients = new HashSet<string>();
-        private volatile bool pauseTasks = false;
+        static int activeTasks = 0; //task count
+        private CancellationTokenSource pauseCts = new CancellationTokenSource(); //server pause token
 
 
         private MessageStorage storage;
@@ -95,15 +96,18 @@ namespace WDPA07_Server
                     }
 
                     //create a new thread to receive the message from the client
-                    receiveThread = new Thread(() => ReceiveMessage(clientSocket));
-                    receiveThread.IsBackground = true;
-                    receiveThread.Start();
+                    //receiveThread = new Thread(() => ReceiveMessage(clientSocket));
+                    //receiveThread.IsBackground = true;
+                    //receiveThread.Start();
+                    Task.Run(() => ReceiveMessage(clientSocket)); //FIX TASK TEMPORARY
+
                 }
             }
             catch (Exception ex)
             {
                 Logger.Log("LISTENER ERROR: " + ex.Message);
             }
+            return;
         }
 
         /// <summary>
@@ -117,9 +121,7 @@ namespace WDPA07_Server
             try
             {
                 if (listener != null)
-                {
-                    listener.Close(); //stop all tasks
-                    
+                {                    
                     storage.ResetStorage();
                 }
 
@@ -137,48 +139,42 @@ namespace WDPA07_Server
         /// This method receives the message from a client, it checks the protocol, sends back ACK, and then starts forwarding.
         /// </summary>
         /// <param name="clientSocket"></param>
-        private void ReceiveMessage(Socket clientSocket)
+        private async Task ReceiveMessage(Socket clientSocket)
         {
-            if (pauseTasks)
+            using (clientSocket)
             {
-                clientSocket.Send(Encoding.UTF8.GetBytes("SERVER BUSY - TRY AGAIN"));
-                clientSocket.Close();
-                return;
-            }
-
-            try
-            {
-                //synchronously read data sent by the client
-                byte[] buffer = new byte[1024];
-                int bytes = clientSocket.Receive(buffer);
-
-                //convert byte to string
-                string messageData = Encoding.UTF8.GetString(buffer, 0, bytes);
-
-                //split the message in three: message and sender ip and sender port
-                string[] parts = messageData.Split('|');
-
-                //check if the protocol is true
-                bool valid = true;
-                string protocolReply = "";
-
-                if (parts.Length != 5)
+                // If paused, reject immediately
+                if (pauseCts.IsCancellationRequested)
                 {
-                    valid = false;
-                    protocolReply = "Bad Protocol";
-                }
-                else
-                {
-                    protocolReply = "OK";
+                    await clientSocket.SendAsync(Encoding.UTF8.GetBytes("SERVER BUSY - TRY AGAIN"));
+                    return; //TEMPORARY ACNNOT HAVE RETURNS IN THE MIDDLE
                 }
 
-                if (!valid)
+                try
                 {
-                    clientSocket.Send(Encoding.UTF8.GetBytes(protocolReply));
-                    clientSocket.Close();
-                }
-                else
-                {
+                    using NetworkStream stream = new NetworkStream(clientSocket, ownsSocket: false);
+                    
+                    byte[] buffer = new byte[1024];
+                    int bytes = await stream.ReadAsync(buffer, 0, buffer.Length, pauseCts.Token);
+
+                    if (bytes == 0)
+                        return; //TEMPORARY ACNNOT HAVE RETURNS IN THE MIDDLE
+
+                    //convert byte to string
+                    string messageData = Encoding.UTF8.GetString(buffer, 0, bytes);
+
+                    //split the message in three: message and sender ip and sender port
+                    string[] parts = messageData.Split('|');
+                    
+
+                    if (parts.Length != 5)
+                    {
+                        await stream.WriteAsync(
+                            Encoding.UTF8.GetBytes("Bad Protocol"), 0, "Bad Protocol".Length);
+
+                        return;
+                    }
+
                     //extract and convert message part
                     string messageText = parts[0];
                     string sourceIp = parts[1];
@@ -197,41 +193,59 @@ namespace WDPA07_Server
                         out limitReached);
 
                     //server needs to acknowledge client 
-                    clientSocket.Send(Encoding.UTF8.GetBytes("ACK"));
-
-                    //connection ends after ack
-                    clientSocket.Close();
+                    await stream.WriteAsync(Encoding.UTF8.GetBytes("ACK"), 0, 3);
 
                     if (limitReached && !stopTriggered)
                     {
-                        stopTriggered = true;
-                        pauseTasks = true;
-                        Logger.Log("STORAGE LIMIT REACHED - BROADCAST STOP AND SHUTDOWN");
-                        NotifyAllClientsStop();
-                        storage.ResetStorage();
-                        Logger.Log("STORAGE CLEARED - SERVER RESUMED");
-                        
-                        pauseTasks = false;
-                        stopTriggered = false; 
+                        await PauseAsync();
                         return;
                     }
 
-                    //starts the second request response, passing also the source client info
-                    //sendThread = new Thread(() => ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort));
-                    //sendThread.IsBackground = true;
-                    //sendThread.Start();
-                    Task.Run(() =>
-                    {
-                        ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort);
-                    });
-                }
+                    //like locked but interlocked has increment and decrement functions
+                    Interlocked.Increment(ref activeTasks);
 
-                return;
+                    await Task.Run(async () => 
+                    {
+                        try
+                        {
+                            await ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort, pauseCts.Token);
+                        }
+                        finally
+                        {
+                            Interlocked.Decrement(ref activeTasks); //decrement active tasks, no reusing threads
+                        }
+                    });
+
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    // when paused or reset do nothing
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log("RECEIVE ERROR: " + ex.Message);
+                }
             }
-            catch (Exception ex)
+        }
+
+        private async Task PauseAsync()
+        {
+            stopTriggered = true;
+            Logger.Log("STORAGE LIMIT REACHED - BROADCAST STOP AND SHUTDOWN");
+            NotifyAllClientsStop();
+
+            //Ensure that all tasks are finished before clearing or there will be issues
+            while (Volatile.Read(ref activeTasks) > 0)
             {
-                Logger.Log("RECEIVE ERROR: " + ex.Message);
+                await Task.Delay(60);
             }
+
+            storage.ResetStorage();
+            stopTriggered = false;
+            Logger.Log("STORAGE CLEARED - SERVER READY FOR CLIENTS");
+
+            return;
         }
 
         /// <summary>
@@ -370,45 +384,66 @@ namespace WDPA07_Server
         /// <param name="sourcePort"></param>
         /// <param name="targetIp"></param>
         /// <param name="targetPort"></param>
-        private void ForwardMessage(string messageText, string sourceIp, int sourcePort, string targetIp, int targetPort)
+        private async Task ForwardMessage(string messageText, string sourceIp, int sourcePort, string targetIp, int targetPort, CancellationToken token)
         {
             try
             {
+                //Connect to target client
+                using (TcpClient targetClient = new TcpClient())
+                {
+                    targetClient.ReceiveTimeout = 2000;
+                    targetClient.SendTimeout = 2000;
+                }
+
+                // Safely connect using the token
+                using (token.Register(() => targetClient.Close()))
+                {
+                    await targetClient.ConnectAsync(targetIp, targetPort);
+                }
+
+                token.ThrowIfCancellationRequested();
+
+                using (NetworkStream stream = targetClient.GetStream())
+                {
+                    byte[] data = Encoding.UTF8.GetBytes(messageText);
+                    await stream.WriteAsync(data, 0, data.Length);
+
+                    byte[] buffer = new byte[1024];
+                    int bytes = await stream.ReadAsync(buffer, 0, buffer.Length);
+
+                    string ackFromTarget = Encoding.UTF8.GetString(buffer, 0, bytes);
+                }
+
                 //Send message to target client
-                Socket socketToTarget = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-                socketToTarget.Connect(targetIp, targetPort);
-
-                Byte[] data = Encoding.UTF8.GetBytes(messageText);
-                socketToTarget.Send(data);
-
-                //Wait for ACK from target client
-                Byte[] buffer = new Byte[1024];
-                Int32 bytes = socketToTarget.Receive(buffer);
-                String ackFromTarget = Encoding.UTF8.GetString(buffer, 0, bytes);
-
-                socketToTarget.Close();
-
-                //Sending delivery confirmation back to source client
-                try
+                using (TcpClient targetClient = new TcpClient())
                 {
-                    Socket socketBackToSource = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-                    socketBackToSource.Connect(sourceIp, sourcePort);
+                    targetClient.ReceiveTimeout = 2000;
+                    targetClient.SendTimeout = 2000;
 
-                    //Sending the same message text as confirmation (could be modified to a different confirmation message too) 
-                    Byte[] confirmBytes = Encoding.UTF8.GetBytes(messageText);
-                    socketBackToSource.Send(confirmBytes);
+                    await targetClient.ConnectAsync(targetIp, targetPort);
 
-                    //WAIT FOR ACK FROM SOURCE CLIENT
-                    Byte[] srcAckBuffer = new Byte[1024];
-                    Int32 srcBytes = socketBackToSource.Receive(srcAckBuffer);
-                    String ackFromSource = Encoding.UTF8.GetString(srcAckBuffer, 0, srcBytes);
+                    using (NetworkStream stream = targetClient.GetStream())
+                    {
+                        byte[] data = Encoding.UTF8.GetBytes(messageText);
+                        await stream.WriteAsync(data, 0, data.Length);
 
-                    socketBackToSource.Close();
+                        byte[] buffer = new byte[1024];
+                        int bytes = await stream.ReadAsync(buffer, 0, buffer.Length);
+                        string ackFromTarget = Encoding.UTF8.GetString(buffer, 0, bytes);
+                    }
                 }
-                catch (Exception exBack)
-                {
-                    Logger.Log("BACK-TO-SOURCE ERROR: " + exBack.Message);
-                }
+            }
+           catch (OperationCanceledException)
+            {
+                // do nothing if pause/reset
+            }
+            catch (IOException ioex)
+            {
+                Logger.Log("FORWARD IO ERROR: " + ioex.Message);
+            }
+            catch (SocketException exx)
+            {
+                Logger.Log("FORWARD SOCKET ERROR: " + exx.Message);
             }
             catch (Exception ex)
             {
@@ -416,6 +451,14 @@ namespace WDPA07_Server
             }
 
             return;
+        }
+
+        private async Task ConnectTimeoutAsync(Socket socket, string ip, int port, int timeout, CancellationToken token)
+        {
+            using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            cts.CancelAfter(timeout);
+
+            await socket.ConnectAsync(ip, port, cts.Token);
         }
     }
 }
