@@ -141,93 +141,109 @@ namespace WDPA07_Server
         /// <param name="clientSocket"></param>
         private async Task ReceiveMessage(Socket clientSocket)
         {
+            bool doWork = true; // controls whether the main logic runs
+
             using (clientSocket)
+            using (NetworkStream stream = new NetworkStream(clientSocket, ownsSocket: false))
             {
                 // If paused, reject immediately
                 if (pauseCts.IsCancellationRequested)
                 {
-                    await clientSocket.SendAsync(Encoding.UTF8.GetBytes("SERVER BUSY - TRY AGAIN"));
-                    return; //TEMPORARY ACNNOT HAVE RETURNS IN THE MIDDLE
+                    byte[] msg = Encoding.UTF8.GetBytes("SERVER BUSY - TRY AGAIN");
+                    await stream.WriteAsync(msg, 0, msg.Length, pauseCts.Token);
+                    doWork = false; // skip the rest of the method
                 }
 
-                try
+                if (doWork)
                 {
-                    using NetworkStream stream = new NetworkStream(clientSocket, ownsSocket: false);
-                    
-                    byte[] buffer = new byte[1024];
-                    int bytes = await stream.ReadAsync(buffer, 0, buffer.Length, pauseCts.Token);
-
-                    if (bytes == 0)
-                        return; //TEMPORARY ACNNOT HAVE RETURNS IN THE MIDDLE
-
-                    //convert byte to string
-                    string messageData = Encoding.UTF8.GetString(buffer, 0, bytes);
-
-                    //split the message in three: message and sender ip and sender port
-                    string[] parts = messageData.Split('|');
-                    
-
-                    if (parts.Length != 5)
+                    try
                     {
-                        await stream.WriteAsync(
-                            Encoding.UTF8.GetBytes("Bad Protocol"), 0, "Bad Protocol".Length);
+                        byte[] buffer = new byte[1024];
+                        int bytesRead = await stream.ReadAsync(buffer, 0, buffer.Length, pauseCts.Token);
 
-                        return;
-                    }
+                        bool validProtocol = true;
 
-                    //extract and convert message part
-                    string messageText = parts[0];
-                    string sourceIp = parts[1];
-                    int sourcePort = int.Parse(parts[2]);
-                    string destIp = parts[3];
-                    int destPort = int.Parse(parts[4]);
-
-                    //store and remember the client
-                    StoreClient(sourceIp, sourcePort);
-                    RegisterKnownClient(sourceIp, sourcePort);
-
-                    //persist message (this is the "quiet logger" replacement)
-                    bool limitReached = false;
-                    storage.AppendMessage(
-                        "msg=" + messageText + " from " + sourceIp + ":" + sourcePort + " to " + destIp + ":" + destPort,
-                        out limitReached);
-
-                    //server needs to acknowledge client 
-                    await stream.WriteAsync(Encoding.UTF8.GetBytes("ACK"), 0, 3);
-
-                    if (limitReached && !stopTriggered)
-                    {
-                        await PauseAsync();
-                        return;
-                    }
-
-                    //like locked but interlocked has increment and decrement functions
-                    Interlocked.Increment(ref activeTasks);
-
-                    await Task.Run(async () => 
-                    {
-                        try
+                        // if nothing read, skip the rest
+                        if (bytesRead == 0)
                         {
-                            await ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort, pauseCts.Token);
+                            validProtocol = false;
                         }
-                        finally
-                        {
-                            Interlocked.Decrement(ref activeTasks); //decrement active tasks, no reusing threads
-                        }
-                    });
 
-                    return;
+                        string messageData = "";
+                        string[] parts = new string[0];
+
+                        if (validProtocol)
+                        {
+                            messageData = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+                            parts = messageData.Split('|');
+
+                            if (parts.Length != 5)
+                                validProtocol = false;
+                        }
+
+                        if (!validProtocol)
+                        {
+                            byte[] badMsg = Encoding.UTF8.GetBytes("Bad Protocol");
+                            await stream.WriteAsync(badMsg, 0, badMsg.Length, pauseCts.Token);
+                            doWork = false; // skip rest
+                        }
+
+                        if (doWork)
+                        {
+                            string messageText = parts[0];
+                            string sourceIp = parts[1];
+                            int sourcePort = int.Parse(parts[2]);
+                            string destIp = parts[3];
+                            int destPort = int.Parse(parts[4]);
+
+                            StoreClient(sourceIp, sourcePort);
+                            RegisterKnownClient(sourceIp, sourcePort);
+
+                            bool limitReached = false;
+                            storage.AppendMessage(
+                                "msg=" + messageText + " from " + sourceIp + ":" + sourcePort + " to " + destIp + ":" + destPort,
+                                out limitReached);
+
+                            // Acknowledge client
+                            byte[] ack = Encoding.UTF8.GetBytes("ACK");
+                            await stream.WriteAsync(ack, 0, ack.Length, pauseCts.Token);
+
+                            if (limitReached && !stopTriggered)
+                            {
+                                await PauseAsync(); // pauses server, cancels tasks
+                                doWork = false; // skip forwarding
+                            }
+
+                            if (doWork)
+                            {
+                                Interlocked.Increment(ref activeTasks);
+
+                                try
+                                {
+                                    await ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort, pauseCts.Token);
+                                }
+                                finally
+                                {
+                                    Interlocked.Decrement(ref activeTasks);
+                                }
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // when paused or reset do nothing
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log("RECEIVE ERROR: " + ex.Message);
+                    }
                 }
-                catch (OperationCanceledException)
-                {
-                    // when paused or reset do nothing
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log("RECEIVE ERROR: " + ex.Message);
-                }
+
+                // Single return for the assignment
+                return;
             }
         }
+
 
         private async Task PauseAsync()
         {
@@ -393,7 +409,7 @@ namespace WDPA07_Server
                 {
                     targetClient.ReceiveTimeout = 2000;
                     targetClient.SendTimeout = 2000;
-                }
+                
 
                 // Safely connect using the token
                 using (token.Register(() => targetClient.Close()))
@@ -412,6 +428,7 @@ namespace WDPA07_Server
                     int bytes = await stream.ReadAsync(buffer, 0, buffer.Length);
 
                     string ackFromTarget = Encoding.UTF8.GetString(buffer, 0, bytes);
+                }
                 }
 
                 //Send message to target client
@@ -455,10 +472,24 @@ namespace WDPA07_Server
 
         private async Task ConnectTimeoutAsync(Socket socket, string ip, int port, int timeout, CancellationToken token)
         {
-            using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            cts.CancelAfter(timeout);
+            using (CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                cts.CancelAfter(timeout);
 
-            await socket.ConnectAsync(ip, port, cts.Token);
+                // If cancel connected, close the socket
+                using (cts.Token.Register(() =>
+                {
+                    try { socket.Close(); } catch { }
+                }))
+                {
+                    // need to wrap the task to 
+                    await Task.Factory.FromAsync(
+                        (callback, state) => socket.BeginConnect(ip, port, callback, state),
+                        socket.EndConnect,
+                        null
+                    );
+                }
+            }
         }
     }
 }
