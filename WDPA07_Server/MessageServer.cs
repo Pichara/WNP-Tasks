@@ -112,7 +112,11 @@ namespace WDPA07_Server
             {
                 if (listener != null)
                 {
+<<<<<<< Updated upstream
                     listener.Close();
+=======
+                    storage.ResetStorage();
+>>>>>>> Stashed changes
                 }
             }
             catch
@@ -130,6 +134,7 @@ namespace WDPA07_Server
         {
             try
             {
+<<<<<<< Updated upstream
                 //synchronously read data sent by the client
                 byte[] buffer = new byte[1024];
                 int bytes = clientSocket.Receive(buffer);
@@ -152,6 +157,14 @@ namespace WDPA07_Server
                 else
                 {
                     protocolReply = "OK";
+=======
+                // Se pausado, responde e sai
+                if (pauseCts.IsCancellationRequested)
+                {
+                    byte[] busy = Encoding.UTF8.GetBytes("SERVER BUSY - TRY AGAIN");
+                    await clientSocket.SendAsync(new ArraySegment<byte>(busy), SocketFlags.None);
+                    return;
+>>>>>>> Stashed changes
                 }
 
                 if (!valid)
@@ -161,6 +174,7 @@ namespace WDPA07_Server
                 }
                 else
                 {
+<<<<<<< Updated upstream
                     //extract and convert message part
                     string messageText = parts[0];
                     string sourceIp = parts[1];
@@ -202,6 +216,86 @@ namespace WDPA07_Server
                 return;
             }
             catch (Exception ex)
+=======
+                    using (NetworkStream stream = new NetworkStream(clientSocket, false))
+                    {
+                        byte[] buffer = new byte[1024];
+                        int bytes = await stream.ReadAsync(buffer, 0, buffer.Length, pauseCts.Token);
+
+                        if (bytes == 0)
+                            return;
+
+                        string messageData = Encoding.UTF8.GetString(buffer, 0, bytes);
+
+                        string[] parts = messageData.Split('|');
+                        if (parts.Length != 5)
+                        {
+                            byte[] bad = Encoding.UTF8.GetBytes("Bad Protocol");
+                            await stream.WriteAsync(bad, 0, bad.Length);
+                            return;
+                        }
+
+                        string messageText = parts[0];
+                        string sourceIp = parts[1];
+                        int sourcePort = int.Parse(parts[2]);
+                        string destIp = parts[3];
+                        int destPort = int.Parse(parts[4]);
+
+                        StoreClient(sourceIp, sourcePort);
+                        RegisterKnownClient(sourceIp, sourcePort);
+
+                        bool limitReached = false;
+                        storage.AppendMessage(
+                            "msg=" + messageText + " from " + sourceIp + ":" + sourcePort + " to " + destIp + ":" + destPort,
+                            out limitReached);
+
+                        byte[] ack = Encoding.UTF8.GetBytes("ACK");
+                        await stream.WriteAsync(ack, 0, ack.Length);
+
+                        if (limitReached && !stopTriggered)
+                        {
+                            await PauseAsync();
+                            return;
+                        }
+                    }
+
+                    Interlocked.Increment(ref activeTasks);
+
+                    await Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await ForwardMessage(
+                                /* message */ messageText: "", /* dummy init: será preenchido no escopo acima */
+                                sourceIp: "", sourcePort: 0, targetIp: "", targetPort: 0, token: pauseCts.Token);
+                        }
+                        finally
+                        {
+                            Interlocked.Decrement(ref activeTasks);
+                        }
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    //paused
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log("RECEIVE ERROR: " + ex.Message);
+                }
+            }
+        }
+
+
+        private async Task PauseAsync()
+        {
+            stopTriggered = true;
+            Logger.Log("STORAGE LIMIT REACHED - BROADCAST STOP AND SHUTDOWN");
+            NotifyAllClientsStop();
+
+            //Ensure that all tasks are finished before clearing or there will be issues
+            while (Volatile.Read(ref activeTasks) > 0)
+>>>>>>> Stashed changes
             {
                 Logger.Log("RECEIVE ERROR: " + ex.Message);
             }
@@ -346,6 +440,7 @@ namespace WDPA07_Server
         {
             try
             {
+<<<<<<< Updated upstream
                 //Send message to target client
                 Socket socketToTarget = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
                 socketToTarget.Connect(targetIp, targetPort);
@@ -362,10 +457,14 @@ namespace WDPA07_Server
 
                 //Sending delivery confirmation back to source client
                 try
+=======
+                using (TcpClient targetClient = new TcpClient())
+>>>>>>> Stashed changes
                 {
                     Socket socketBackToSource = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
                     socketBackToSource.Connect(sourceIp, sourcePort);
 
+<<<<<<< Updated upstream
                     //Sending the same message text as confirmation (could be modified to a different confirmation message too) 
                     Byte[] confirmBytes = Encoding.UTF8.GetBytes(messageText);
                     socketBackToSource.Send(confirmBytes);
@@ -381,13 +480,73 @@ namespace WDPA07_Server
                 {
                     Logger.Log("BACK-TO-SOURCE ERROR: " + exBack.Message);
                 }
+=======
+                    using (CancellationTokenRegistration reg =
+                           token.Register(delegate { try { targetClient.Close(); } catch { } }))
+                    {
+                        await targetClient.ConnectAsync(targetIp, targetPort);
+                    }
+
+                    token.ThrowIfCancellationRequested();
+
+                    using (NetworkStream stream = targetClient.GetStream())
+                    {
+                        byte[] data = Encoding.UTF8.GetBytes(messageText);
+                        await stream.WriteAsync(data, 0, data.Length, token);
+
+                        byte[] buffer = new byte[1024];
+                        int bytes = await stream.ReadAsync(buffer, 0, buffer.Length, token);
+
+                        string ackFromTarget = Encoding.UTF8.GetString(buffer, 0, bytes);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                //ignore
+            }
+            catch (IOException ioex)
+            {
+                Logger.Log("FORWARD IO ERROR: " + ioex.Message);
+            }
+            catch (SocketException sex)
+            {
+                Logger.Log("FORWARD SOCKET ERROR: " + sex.Message);
+>>>>>>> Stashed changes
             }
             catch (Exception ex)
             {
                 Logger.Log("FORWARD ERROR: " + ex.Message);
             }
-
-            return;
         }
+<<<<<<< Updated upstream
+=======
+
+        /// <summary>
+        /// Connects to a socket with a timeout, maybe we can still use it later
+        /// </summary>
+        /// <param name="socket"></param>
+        /// <param name="ip"></param>
+        /// <param name="port"></param>
+        /// <param name="timeout"></param>
+        /// <param name="token"></param>
+        /// <returns></returns>
+        private async Task ConnectTimeoutAsync(Socket socket, string ip, int port, int timeout, CancellationToken token)
+        {
+            using (CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                linked.CancelAfter(timeout);
+
+                using (CancellationTokenRegistration reg =
+                       linked.Token.Register(delegate { try { socket.Close(); } catch { } }))
+                {
+                    await Task.Factory.FromAsync(
+                        socket.BeginConnect, socket.EndConnect, ip, port, state: null);
+                }
+            }
+        }
+>>>>>>> Stashed changes
     }
 }
+
+
