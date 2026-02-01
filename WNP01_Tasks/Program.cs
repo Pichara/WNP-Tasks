@@ -1,11 +1,6 @@
 ﻿///File: Program.cs
-<<<<<<< HEAD
-///Programmer: Rodrigo P Gomes
-///Date: 2026-01-31
-=======
 ///Programmer: Rodrigo Gomes, Jules Shala, Brandy Doan
 ///Date: 2026-02-01
->>>>>>> e1089a9 (1. fixed ungraceful stop)
 ///Description: Console-based client. Reads config for IP/ports/message/filePath.
 ///Asks number of client threads in console, sends messages to server until STOP.
 ///Also monitors the message storage file to compute messages per second.
@@ -43,11 +38,7 @@ namespace WNP01_Tasks
             String serverIp = ConfigurationManager.AppSettings["serverIpAddress"];
             String serverPortText = ConfigurationManager.AppSettings["serverPortNumber"];
 
-<<<<<<< HEAD
-            String messageText = ConfigurationManager.AppSettings["messageText"];
-=======
             //String messageText = ConfigurationManager.AppSettings["messageText"];
->>>>>>> e1089a9 (1. fixed ungraceful stop)
             String messageFilePath = ConfigurationManager.AppSettings["messageFilePath"];
 
             Int32 clientPort = 0;
@@ -93,19 +84,11 @@ namespace WNP01_Tasks
                 }
             }
 
-<<<<<<< HEAD
-            if (String.IsNullOrEmpty(messageText))
-            {
-                canRun = false;
-                errorText = errorText + "Missing App.config key: messageText" + Environment.NewLine;
-            }
-=======
             //if (String.IsNullOrEmpty(messageText))
             //{
             //    canRun = false;
             //    errorText = errorText + "Missing App.config key: messageText" + Environment.NewLine;
             //}
->>>>>>> e1089a9 (1. fixed ungraceful stop)
 
             if (String.IsNullOrEmpty(messageFilePath))
             {
@@ -126,10 +109,7 @@ namespace WNP01_Tasks
             }
             else
             {
-<<<<<<< HEAD
-=======
                 String messageText = ReadMsg();
->>>>>>> e1089a9 (1. fixed ungraceful stop)
                 Int32 threadCount = ReadThreadCountFromConsole();
 
                 listener = new ClientListener(clientIp, clientPort, OnMessageReceived);
@@ -267,8 +247,6 @@ namespace WNP01_Tasks
             return;
         }
 
-<<<<<<< HEAD
-=======
         private static string ReadMsg()
         {
             Console.Write("Message to be written: ");
@@ -282,7 +260,6 @@ namespace WNP01_Tasks
             return input;
         }
 
->>>>>>> e1089a9 (1. fixed ungraceful stop)
         /// <summary>
         /// Monitors the message storage file and computes new messages per second by counting newlines.
         /// File is read with FileShare.ReadWrite to allow server to keep writing.

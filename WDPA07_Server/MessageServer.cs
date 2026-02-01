@@ -139,11 +139,11 @@ namespace WDPA07_Server
         /// <param name="clientSocket"></param>
         private void ReceiveMessage(Socket clientSocket)
         {
-            if (pauseTasks) //SOMETHING HERE NEEDS TO BE ADJUSTED... NOT GRACEFUL
+            if (pauseTasks)
             {
                 clientSocket.Send(Encoding.UTF8.GetBytes("SERVER BUSY - TRY AGAIN"));
                 clientSocket.Close();
-                return; //TEMPORARY
+                return;
             }
 
             try

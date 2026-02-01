@@ -1,11 +1,6 @@
 ﻿///File: ClientSender.cs
-<<<<<<< HEAD
-///Proggrammer: Rodrigo P Gomes
-///Date: 2025-11-26
-=======
 ///Programmer: Rodrigo Gomes, Brandy Doan
 ///Date: 2026-02-01
->>>>>>> e1089a9 (1. fixed ungraceful stop)
 ///Description: This class handles all client sending of messages to the server.
 ///Modified: 2026-01-31 - Removed WPF dependency and added ACK handling.
 

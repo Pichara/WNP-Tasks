@@ -1,11 +1,6 @@
 ﻿///File: MessageProtocol.cs
-<<<<<<< HEAD
-///Programmer: Rodrigo P Gomes
-///Date: 2026-01-31
-=======
 ///Programmer: Rodrigo P Gomes, Brandy Doan, Jules Shala
 ///Date: 2026-02-01
->>>>>>> e1089a9 (1. fixed ungraceful stop)
 ///Description: Stores the protocol fields used by the console client to send messages to the server.
 
 using System;
