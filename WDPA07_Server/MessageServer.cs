@@ -238,8 +238,6 @@ namespace WDPA07_Server
                         Logger.Log("RECEIVE ERROR: " + ex.Message);
                     }
                 }
-
-                // Single return for the assignment
                 return;
             }
         }
@@ -335,6 +333,7 @@ namespace WDPA07_Server
 
             return;
         }
+
         /// <summary>
         /// Tries to send the STOP signal to a client
         /// </summary>
@@ -402,6 +401,11 @@ namespace WDPA07_Server
         /// <param name="targetPort"></param>
         private async Task ForwardMessage(string messageText, string sourceIp, int sourcePort, string targetIp, int targetPort, CancellationToken token)
         {
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
             try
             {
                 //Connect to target client
@@ -469,27 +473,31 @@ namespace WDPA07_Server
 
             return;
         }
-
+        
+        /// <summary>
+        /// Allows for the server to connect to the client asynchronously. Times out after a period of time and throws an exception
+        /// </summary>
+        /// <param name="socket"></param>
+        /// <param name="ip"></param>
+        /// <param name="port"></param>
+        /// <param name="timeout"></param>
+        /// <param name="token"></param>
         private async Task ConnectTimeoutAsync(Socket socket, string ip, int port, int timeout, CancellationToken token)
         {
-            using (CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                cts.CancelAfter(timeout);
+            Task connectTask = socket.ConnectAsync(ip, port);
 
-                // If cancel connected, close the socket
-                using (cts.Token.Register(() =>
-                {
-                    try { socket.Close(); } catch { }
-                }))
-                {
-                    // need to wrap the task to 
-                    await Task.Factory.FromAsync(
-                        (callback, state) => socket.BeginConnect(ip, port, callback, state),
-                        socket.EndConnect,
-                        null
-                    );
-                }
+            Task finishedTask = await Task.WhenAny(connectTask, Task.Delay(timeout, token));
+
+            if (finishedTask != connectTask)
+            {
+                try { socket.Close(); } 
+                catch { }
+                throw new TimeoutException("Connect timed out");
             }
+
+            await connectTask;
+
+            return;
         }
     }
 }
