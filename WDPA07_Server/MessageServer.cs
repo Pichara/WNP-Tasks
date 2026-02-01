@@ -1,17 +1,19 @@
 ﻿/* 
  * FILE: MessageServer.cs
- * AUTHOR: Rodrigo Pichara
- * DATE: 2025-11-27
+ * AUTHOR: Rodrigo Pichara, Brandy Doan, Jules Shala
+ * DATE: 2026-02-01
  * DESCRIPTION: This class implements a message server that listens for client connections,
  *              receives messages, acknowledges them, forwards them to target clients.
  */
 
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
-using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace WDPA07_Server
 {
@@ -20,13 +22,13 @@ namespace WDPA07_Server
         private string serverIp;
         private int serverPort;
 
-        //handles recieving from a client
+        //handles receiving from a client
         private Thread receiveThread;
 
         //handles forwarding to another client
         private Thread sendThread;
 
-        //stores clients informationn
+        //stores clients information
         private static string client1Ip = "";
         private static int client1Port = 0;
 
@@ -39,6 +41,8 @@ namespace WDPA07_Server
 
         private static readonly object clientsLock = new object();
         private static readonly HashSet<string> knownClients = new HashSet<string>();
+        private volatile bool pauseTasks = false;
+
 
         private MessageStorage storage;
 
@@ -58,15 +62,16 @@ namespace WDPA07_Server
         /// </summary>
         public void StartListener()
         {
+
             try
             {
-                //convert the ip address from text to actual ipaddress object
+                //convert the ip address from text to actual ip address object
                 IPAddress ipAddress = IPAddress.Parse(serverIp);
 
                 //make an endpoint from ip and port
                 IPEndPoint endPoint = new IPEndPoint(ipAddress, serverPort);
 
-                //creat a server socket
+                //create a server socket
                 listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 
                 //attach the server socket to ip and port
@@ -81,15 +86,15 @@ namespace WDPA07_Server
                     Socket clientSocket = null;
                     try
                     {
-                        //when a clint conncets you get a client socket
+                        //when a client connects you get a client socket
                         clientSocket = listener.Accept();
                     }
                     catch (SocketException)
                     {
-                        break;
+                        continue;
                     }
 
-                    //creat a new thread to recive the meessage from that client
+                    //create a new thread to receive the message from the client
                     receiveThread = new Thread(() => ReceiveMessage(clientSocket));
                     receiveThread.IsBackground = true;
                     receiveThread.Start();
@@ -107,16 +112,22 @@ namespace WDPA07_Server
         public void Stop()
         {
             isRunning = false;
+            stopTriggered = true;
 
             try
             {
                 if (listener != null)
                 {
-                    listener.Close();
+                    listener.Close(); //stop all tasks
+                    
+                    storage.ResetStorage();
                 }
+
+                isRunning = true; stopTriggered = false; //allow to continue to listen to for clients
             }
-            catch
+            catch (Exception ex)
             {
+                Logger.Log("STOP ERROR: " + ex.Message);
             }
 
             return;
@@ -128,6 +139,13 @@ namespace WDPA07_Server
         /// <param name="clientSocket"></param>
         private void ReceiveMessage(Socket clientSocket)
         {
+            if (pauseTasks) //SOMETHING HERE NEEDS TO BE ADJUSTED... NOT GRACEFUL
+            {
+                clientSocket.Send(Encoding.UTF8.GetBytes("SERVER BUSY - TRY AGAIN"));
+                clientSocket.Close();
+                return; //TEMPORARY
+            }
+
             try
             {
                 //synchronously read data sent by the client
@@ -178,7 +196,7 @@ namespace WDPA07_Server
                         "msg=" + messageText + " from " + sourceIp + ":" + sourcePort + " to " + destIp + ":" + destPort,
                         out limitReached);
 
-                    //server need to acknowlege client 
+                    //server needs to acknowledge client 
                     clientSocket.Send(Encoding.UTF8.GetBytes("ACK"));
 
                     //connection ends after ack
@@ -187,16 +205,25 @@ namespace WDPA07_Server
                     if (limitReached && !stopTriggered)
                     {
                         stopTriggered = true;
+                        pauseTasks = true;
                         Logger.Log("STORAGE LIMIT REACHED - BROADCAST STOP AND SHUTDOWN");
                         NotifyAllClientsStop();
-                        Stop();
+                        storage.ResetStorage();
+                        Logger.Log("STORAGE CLEARED - SERVER RESUMED");
+                        
+                        pauseTasks = false;
+                        stopTriggered = false; 
                         return;
                     }
 
                     //starts the second request response, passing also the source client info
-                    sendThread = new Thread(() => ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort));
-                    sendThread.IsBackground = true;
-                    sendThread.Start();
+                    //sendThread = new Thread(() => ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort));
+                    //sendThread.IsBackground = true;
+                    //sendThread.Start();
+                    Task.Run(() =>
+                    {
+                        ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort);
+                    });
                 }
 
                 return;
@@ -327,8 +354,9 @@ namespace WDPA07_Server
                     s.Close();
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Logger.Log("ERROR: " + ex.Message);
             }
 
             return;

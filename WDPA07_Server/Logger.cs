@@ -1,4 +1,10 @@
-﻿using System;
+﻿/* 
+ * FILE: Logger.cs
+ * AUTHOR: Rodrigo Pichara, Brandy Doan, Jules Shala
+ * DATE: 2026-02-01
+ * DESCRIPTION: This class will handle logging messages to a file with timestamps.
+ */
+using System;
 using System.Configuration;
 using System.IO;
 

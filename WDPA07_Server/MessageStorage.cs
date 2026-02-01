@@ -1,7 +1,7 @@
 ﻿/*
  * FILE: MessageStorage.cs
- * AUTHOR: Rodrigo Pichara
- * DATE: 2026-01-28
+ * AUTHOR: Rodrigo Pichara, Brandy Doan, Jules Shala
+ * DATE: 2026-02-01
  * DESCRIPTION: This class stores all messages in a single file and monitors file size.
  * It is thread-safe and is used by MessageServer to persist messages and trigger STOP when needed.
  */
@@ -37,34 +37,60 @@ namespace WDPA07_Server
         public long AppendMessage(string messageLine, out bool limitReached)
         {
             limitReached = false;
-
-            try
+            lock (fileLock)
             {
-                lock (fileLock)
+                EnsureReady();
+
+                string entry = string.Format(
+                    "{0:yyyy-MM-dd HH:mm:ss} | {1}{2}",
+                    DateTime.Now, messageLine, Environment.NewLine);
+
+                using (FileStream stream = new FileStream( //using will automatically close the file stream when finished so other processes can use the file.
+                    storageFilePath,
+                    FileMode.Append,
+                    FileAccess.Write,
+                    FileShare.Read))
+                using (StreamWriter writer = new StreamWriter(stream))
                 {
-                    EnsureReady();
+                    writer.WriteLine(entry);
+                }
 
-                    string entry = string.Format(
-                        "{0:yyyy-MM-dd HH:mm:ss} | {1}{2}",
-                        DateTime.Now, messageLine, Environment.NewLine);
-
-                    File.AppendAllText(storageFilePath, entry);
-
-                    FileInfo info = new FileInfo(storageFilePath);
-                    long sizeNow = info.Length;
-
-                    if (maxBytes > 0 && sizeNow >= maxBytes)
-                    {
-                        limitReached = true;
-                    }
-
-                    return sizeNow;
+                // checking file size
+                long sizeNow = new FileInfo(storageFilePath).Length;
+                if (maxBytes > 0 && sizeNow >= maxBytes)
+                {
+                    limitReached = true;
                 }
             }
-            catch
-            {
-                return 0;
-            }
+
+            return GetFileSize();
+            //try
+            //{
+            //    lock (fileLock)
+            //    {
+            //        EnsureReady();
+
+            //        string entry = string.Format(
+            //            "{0:yyyy-MM-dd HH:mm:ss} | {1}{2}",
+            //            DateTime.Now, messageLine, Environment.NewLine);
+
+            //        File.AppendAllText(storageFilePath, entry);
+
+            //        FileInfo info = new FileInfo(storageFilePath);
+            //        long sizeNow = info.Length;
+
+            //        if (maxBytes > 0 && sizeNow >= maxBytes)
+            //        {
+            //            limitReached = true;
+            //        }
+
+            //        return sizeNow;
+            //    }
+            //}
+            //catch
+            //{
+            //    return 0;
+            //}
         }
 
         public long GetFileSize()
@@ -130,6 +156,27 @@ namespace WDPA07_Server
             }
 
             return 0;
+        }
+
+        public void ResetStorage()
+        {
+            
+            // Clear the file content
+            try
+            {
+                using (FileStream stream = new FileStream(
+                    storageFilePath,
+                    FileMode.Create,   // over writes the file to clear it
+                    FileAccess.Write,
+                    FileShare.Read))
+                {
+                    //empty block to overwrite the file
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Log("RESET ERROR: " + ex.Message);
+            }
         }
     }
 }
