@@ -22,12 +22,6 @@ namespace WDPA07_Server
         private string serverIp;
         private int serverPort;
 
-        ////handles receiving from a client
-        //private Thread receiveThread;
-
-        ////handles forwarding to another client
-        //private Thread sendThread;
-
         //stores clients information
         private static string client1Ip = "";
         private static int client1Port = 0;
@@ -95,11 +89,7 @@ namespace WDPA07_Server
                         continue;
                     }
 
-                    //create a new thread to receive the message from the client
-                    //receiveThread = new Thread(() => ReceiveMessage(clientSocket));
-                    //receiveThread.IsBackground = true;
-                    //receiveThread.Start();
-                    Task.Run(() => ReceiveMessage(clientSocket)); //FIX TASK TEMPORARY
+                    Task.Run(() => ReceiveMessage(clientSocket));
 
                 }
             }
@@ -242,7 +232,10 @@ namespace WDPA07_Server
             }
         }
 
-
+        /// <summary>
+        /// PauseAsync():
+        /// Pauses local tasks to notify all clients about stop, and waits for tasks to finish before clearing storage.
+        /// </summary>
         private async Task PauseAsync()
         {
             stopTriggered = true;

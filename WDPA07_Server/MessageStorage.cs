@@ -34,6 +34,7 @@ namespace WDPA07_Server
             EnsureReady();
         }
 
+        //append a message to the storage file
         public long AppendMessage(string messageLine, out bool limitReached)
         {
             limitReached = false;
@@ -61,35 +62,9 @@ namespace WDPA07_Server
             }
 
             return GetFileSize();
-            //try
-            //{
-            //    lock (fileLock)
-            //    {
-            //        EnsureReady();
-
-            //        string entry = string.Format(
-            //            "{0:yyyy-MM-dd HH:mm:ss} | {1}{2}",
-            //            DateTime.Now, messageLine, Environment.NewLine);
-
-            //        File.AppendAllText(storageFilePath, entry);
-
-            //        FileInfo info = new FileInfo(storageFilePath);
-            //        long sizeNow = info.Length;
-
-            //        if (maxBytes > 0 && sizeNow >= maxBytes)
-            //        {
-            //            limitReached = true;
-            //        }
-
-            //        return sizeNow;
-            //    }
-            //}
-            //catch
-            //{
-            //    return 0;
-            //}
         }
 
+        //retrieves file size in bytes
         public long GetFileSize()
         {
             try
@@ -110,6 +85,7 @@ namespace WDPA07_Server
             }
         }
 
+        //ensure files exist for data writing
         private void EnsureReady()
         {
             try
@@ -155,6 +131,7 @@ namespace WDPA07_Server
             return 0;
         }
 
+        //clear the storage file content
         public void ResetStorage()
         {
             
