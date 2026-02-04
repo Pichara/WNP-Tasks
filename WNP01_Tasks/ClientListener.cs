@@ -40,14 +40,22 @@ namespace WNP01_Tasks
         /// </summary>
         public void Start()
         {
-            listener = new TcpListener(listenIp, listenPort);
-            listener.Start();
-            isRunning = true;
+            try
+            {
+                listener = new TcpListener(listenIp, listenPort);
+                listener.Start();
+                isRunning = true;
 
-            Thread listenThread = new Thread(ListenLoop);
-            listenThread.IsBackground = true;
-            listenThread.Start();
-
+                Thread listenThread = new Thread(ListenLoop);
+                listenThread.IsBackground = true;
+                listenThread.Start();
+            }
+            
+            catch (Exception ex)
+            {
+                Console.WriteLine("ClientListener Start failed: " + ex.Message);
+                throw;
+            }
             return;
         }
 

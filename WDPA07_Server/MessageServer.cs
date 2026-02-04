@@ -37,7 +37,7 @@ namespace WDPA07_Server
         private static readonly HashSet<string> knownClients = new HashSet<string>();
         static int activeTasks = 0; //task count
         private CancellationTokenSource pauseCts = new CancellationTokenSource(); //server pause token
-
+        private readonly Semaphore forwardSemaphore = new Semaphore(5, 5);        //limit/lock for forwarding
 
         private MessageStorage storage;
 
@@ -111,7 +111,7 @@ namespace WDPA07_Server
             try
             {
                 if (listener != null)
-                {                    
+                {
                     storage.ResetStorage();
                 }
 
@@ -398,72 +398,79 @@ namespace WDPA07_Server
             {
                 return;
             }
+            const int maxConnect = 3;
+            const int delayAttempts = 250; // milliseconds
 
             try
             {
-                //Connect to target client
-                using (TcpClient targetClient = new TcpClient())
+                forwardSemaphore.WaitOne();
+
+                for (int connecter = 1; connecter <= maxConnect; connecter++)
                 {
-                    targetClient.ReceiveTimeout = 2000;
-                    targetClient.SendTimeout = 2000;
-                
-
-                // Safely connect using the token
-                using (token.Register(() => targetClient.Close()))
-                {
-                    await targetClient.ConnectAsync(targetIp, targetPort);
-                }
-
-                token.ThrowIfCancellationRequested();
-
-                using (NetworkStream stream = targetClient.GetStream())
-                {
-                    byte[] data = Encoding.UTF8.GetBytes(messageText);
-                    await stream.WriteAsync(data, 0, data.Length);
-
-                    byte[] buffer = new byte[1024];
-                    int bytes = await stream.ReadAsync(buffer, 0, buffer.Length);
-
-                    string ackFromTarget = Encoding.UTF8.GetString(buffer, 0, bytes);
-                }
-                }
-
-                //Send message to target client
-                using (TcpClient targetClient = new TcpClient())
-                {
-                    targetClient.ReceiveTimeout = 2000;
-                    targetClient.SendTimeout = 2000;
-
-                    await targetClient.ConnectAsync(targetIp, targetPort);
-
-                    using (NetworkStream stream = targetClient.GetStream())
+                    try
                     {
-                        byte[] data = Encoding.UTF8.GetBytes(messageText);
-                        await stream.WriteAsync(data, 0, data.Length);
 
-                        byte[] buffer = new byte[1024];
-                        int bytes = await stream.ReadAsync(buffer, 0, buffer.Length);
-                        string ackFromTarget = Encoding.UTF8.GetString(buffer, 0, bytes);
+                        //Connect to target client, new tcpclient to avoid reusing socket
+                        using (TcpClient targetClient = new TcpClient())
+                        {
+                            targetClient.ReceiveTimeout = 2000;
+                            targetClient.SendTimeout = 2000;
+
+                        
+                            // token can close client while connecting
+                            await targetClient.ConnectAsync(targetIp, targetPort);
+
+                            //using (token.Register(() => targetClient.Close()))
+                            //{
+                            //    await targetClient.ConnectAsync(targetIp, targetPort);
+                            //}
+
+                            token.ThrowIfCancellationRequested();
+
+                            using (NetworkStream stream = targetClient.GetStream())
+                            {
+                                byte[] data = Encoding.UTF8.GetBytes(messageText);
+                                await stream.WriteAsync(data, 0, data.Length, token);
+
+                                byte[] buffer = new byte[1024];
+                                int bytes = await stream.ReadAsync(buffer, 0, buffer.Length, token);
+
+                                string ackFromTarget = bytes > 0 ? Encoding.UTF8.GetString(buffer, 0, bytes) : string.Empty;
+                            }
+                        }
+
+                        // success, exit
+                        break;
+                    }
+                    catch (SocketException sx)
+                    {
+                        Logger.Log($"FORWARD SOCKET ERROR (attempt {connecter}) to {targetIp}:{targetPort} => {sx.SocketErrorCode} : {sx.Message}");
+                        if (connecter < maxConnect)
+                        { 
+                        await Task.Delay(delayAttempts, token);
+                        continue;
+                        }
+                        throw;
                     }
                 }
             }
-           catch (OperationCanceledException)
+            catch (OperationCanceledException)
             {
                 // do nothing if pause/reset
-            }
-            catch (IOException ioex)
-            {
-                Logger.Log("FORWARD IO ERROR: " + ioex.Message);
             }
             catch (SocketException exx)
             {
                 Logger.Log("FORWARD SOCKET ERROR: " + exx.Message);
+                throw;
             }
             catch (Exception ex)
             {
                 Logger.Log("FORWARD ERROR: " + ex.Message);
             }
-
+            finally
+            {
+                forwardSemaphore.Release();
+            }
             return;
         }
         
@@ -485,7 +492,6 @@ namespace WDPA07_Server
             {
                 try { socket.Close(); } 
                 catch { }
-                throw new TimeoutException("Connect timed out");
             }
 
             await connectTask;
