@@ -37,8 +37,6 @@ namespace WNP01_Tasks
             String clientPortText = ConfigurationManager.AppSettings["portNumber"];
             String serverIp = ConfigurationManager.AppSettings["serverIpAddress"];
             String serverPortText = ConfigurationManager.AppSettings["serverPortNumber"];
-
-            //String messageText = ConfigurationManager.AppSettings["messageText"];
             String messageFilePath = ConfigurationManager.AppSettings["messageFilePath"];
 
             Int32 clientPort = 0;
@@ -84,12 +82,6 @@ namespace WNP01_Tasks
                 }
             }
 
-            //if (String.IsNullOrEmpty(messageText))
-            //{
-            //    canRun = false;
-            //    errorText = errorText + "Missing App.config key: messageText" + Environment.NewLine;
-            //}
-
             if (String.IsNullOrEmpty(messageFilePath))
             {
                 canRun = false;
@@ -112,7 +104,7 @@ namespace WNP01_Tasks
                 String messageText = ReadMsg();
                 Int32 threadCount = ReadThreadCountFromConsole();
 
-                listener = new ClientListener(clientIp, clientPort, OnMessageReceived);
+                listener = new ClientListener(clientIp, clientPort, OnMessageReceived); //Thread listens to see if the server has cancelled
                 listener.Start();
 
                 monitorThread = new Thread(() => MonitorFileRate(messageFilePath));
