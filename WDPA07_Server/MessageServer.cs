@@ -37,7 +37,7 @@ namespace WDPA07_Server
         private static readonly HashSet<string> knownClients = new HashSet<string>();
         static int activeTasks = 0; //task count
         private CancellationTokenSource pauseCts = new CancellationTokenSource(); //server pause token
-        private readonly Semaphore forwardSemaphore = new Semaphore(0, 1);        //limit/lock for forwarding
+        private readonly Semaphore forwardSemaphore = new Semaphore(5, 5);        //limit/lock for forwarding
 
         private MessageStorage storage;
 
@@ -203,6 +203,20 @@ namespace WDPA07_Server
                                 await PauseAsync(); // pauses server, cancels tasks
                                 doWork = false; // skip forwarding
                             }
+
+                            if (doWork)
+                            {
+                                Interlocked.Increment(ref activeTasks);
+
+                                try
+                                {
+                                    await ForwardMessage(messageText, sourceIp, sourcePort, destIp, destPort, pauseCts.Token);
+                                }
+                                finally
+                                {
+                                    Interlocked.Decrement(ref activeTasks);
+                                }
+                            }
                         }
                     }
                     catch (OperationCanceledException)
@@ -260,7 +274,6 @@ namespace WDPA07_Server
                 client2Ip = ip;
                 client2Port = port;
             }
-            return;
         }
 
         /// <summary>
@@ -371,6 +384,96 @@ namespace WDPA07_Server
             return;
         }
 
+        /// <summary>
+        /// Sends the message to the other client and waits for the second client's ACK before closing the connection.
+        /// </summary>
+        /// <param name="messageText"></param>
+        /// <param name="sourceIp"></param>
+        /// <param name="sourcePort"></param>
+        /// <param name="targetIp"></param>
+        /// <param name="targetPort"></param>
+        private async Task ForwardMessage(string messageText, string sourceIp, int sourcePort, string targetIp, int targetPort, CancellationToken token)
+        {
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+            const int maxConnect = 3;
+            const int delayAttempts = 250; // milliseconds
+
+            try
+            {
+                forwardSemaphore.WaitOne();
+
+                for (int connecter = 1; connecter <= maxConnect; connecter++)
+                {
+                    try
+                    {
+
+                        //Connect to target client, new tcpclient to avoid reusing socket
+                        using (TcpClient targetClient = new TcpClient())
+                        {
+                            targetClient.ReceiveTimeout = 2000;
+                            targetClient.SendTimeout = 2000;
+
+                        
+                            // token can close client while connecting
+                            await targetClient.ConnectAsync(targetIp, targetPort);
+
+                            //using (token.Register(() => targetClient.Close()))
+                            //{
+                            //    await targetClient.ConnectAsync(targetIp, targetPort);
+                            //}
+
+                            token.ThrowIfCancellationRequested();
+
+                            using (NetworkStream stream = targetClient.GetStream())
+                            {
+                                byte[] data = Encoding.UTF8.GetBytes(messageText);
+                                await stream.WriteAsync(data, 0, data.Length, token);
+
+                                byte[] buffer = new byte[1024];
+                                int bytes = await stream.ReadAsync(buffer, 0, buffer.Length, token);
+
+                                string ackFromTarget = bytes > 0 ? Encoding.UTF8.GetString(buffer, 0, bytes) : string.Empty;
+                            }
+                        }
+
+                        // success, exit
+                        break;
+                    }
+                    catch (SocketException sx)
+                    {
+                        Logger.Log($"FORWARD SOCKET ERROR (attempt {connecter}) to {targetIp}:{targetPort} => {sx.SocketErrorCode} : {sx.Message}");
+                        if (connecter < maxConnect)
+                        { 
+                        await Task.Delay(delayAttempts, token);
+                        continue;
+                        }
+                        throw;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // do nothing if pause/reset
+            }
+            catch (SocketException exx)
+            {
+                Logger.Log("FORWARD SOCKET ERROR: " + exx.Message);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log("FORWARD ERROR: " + ex.Message);
+            }
+            finally
+            {
+                forwardSemaphore.Release();
+            }
+            return;
+        }
+        
         /// <summary>
         /// Allows for the server to connect to the client asynchronously. Times out after a period of time and throws an exception
         /// </summary>

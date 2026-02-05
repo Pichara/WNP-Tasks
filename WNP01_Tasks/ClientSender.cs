@@ -44,7 +44,7 @@ namespace WNP01_Tasks
                 Int32 ackBytes = sender.Receive(ackBuffer);
                 String ackText = Encoding.UTF8.GetString(ackBuffer, 0, ackBytes);
 
-                if (ackText == "ACK") //waiting for acknowledgement
+                if (ackText == "ACK")
                 {
                     success = true;
                 }
